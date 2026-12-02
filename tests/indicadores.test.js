@@ -19,7 +19,9 @@ const CATALOGO = {
     reingreso_subsanado: 'Reingresa Carpeta Con Observaciones Subsanadas',
     sale_sag: 'Sale Al Sag',
     regresa_sag: 'Regresa Del Sag',
-    notificacion_hallazgos: 'Notificacion De Hallazgos'
+    notificacion_hallazgos: 'Notificacion De Hallazgos',
+    retira_finalizada_spr: 'Retirar Carpeta Finalizada SPR',
+    planos_subsanados: 'Planos Subsanados'
 };
 
 // Mismo adaptador MySQL -> SQLite que tests/descuento-factura.test.js, mas SHOW INDEX / ADD INDEX para la migracion.
@@ -141,7 +143,7 @@ async function fixture(t) {
 
 const indicar = (f, cookie, indicador, num = NUM) => f.call('POST', `/api/registros/${num}/indicador`, cookie, { indicador });
 
-test('indicador: las 5 claves guardan el texto exacto, la clave y el usuario como un comentario', async (t) => {
+test('indicador: las 7 claves guardan el texto exacto, la clave y el usuario como un comentario', async (t) => {
     const f = await fixture(t);
     const cookie = await f.loginAs('OPERADOR');
 
@@ -289,6 +291,32 @@ test('reingreso por boton: la carpeta vuelve a contar en seguimiento sin movimie
     assert.equal(f.context.isReingresoSubsanadaComment(CATALOGO.reingreso_subsanado), true);
 });
 
+test('planos subsanados y retirar finalizada spr: cuentan como movimiento y sacan la carpeta de sin movimiento', async (t) => {
+    const f = await fixture(t);
+    f.db.exec(`INSERT INTO registros (id, num_ingreso, nombre, documentos, created_by_sucursal) VALUES
+            (3, '3-2026', 'Planos', '[]', 'Casa Matriz'),
+            (4, '4-2026', 'Finalizada', '[]', 'Casa Matriz');
+        INSERT INTO registro_historial (registro_id, num_ingreso, accion, comentario, usuario_nombre, created_at) VALUES
+            (3, '3-2026', 'CREACION', 'creacion y recepcion', 'ana', datetime('now', '-60 days')),
+            (4, '4-2026', 'CREACION', 'creacion y recepcion', 'ana', datetime('now', '-60 days'));`);
+    const cookie = await f.loginAs('SECRETARIA');
+    const listar = async (alcance = '') => (await f.call('GET', `/api/registros/seguimiento-sin-movimiento${alcance}`, cookie)).json.registros;
+    const aparece = async (num) => [...await listar(), ...await listar('?alcance=en-plazo')].some((r) => r.numIngreso === num);
+
+    // Solo con el ingreso, las dos estan sin movimiento.
+    const antes = (await listar()).map((r) => r.numIngreso);
+    assert.ok(antes.includes('3-2026') && antes.includes('4-2026'));
+
+    for (const [num, clave] of [['3-2026', 'planos_subsanados'], ['4-2026', 'retira_finalizada_spr']]) {
+        assert.equal((await indicar(f, cookie, clave, num)).status, 201, clave);
+        assert.equal(await aparece(num), false, clave);
+        // Tampoco vuelve a aparecer con el paso del tiempo: no es un reingreso.
+        f.db.prepare('UPDATE registro_historial SET created_at = datetime(\'now\', \'-30 days\') WHERE indicador = ?').run(clave);
+        assert.equal(await aparece(num), false, clave);
+        assert.equal(f.context.isReingresoSubsanadaComment(CATALOGO[clave]), false, clave);
+    }
+});
+
 test('migracion: crea indicador e indice una sola vez y no toca los datos', async (t) => {
     const f = await fixture(t);
     const antes = f.historial();
@@ -310,7 +338,8 @@ test('catalogo: los textos quedan igual que un comentario escrito a mano (format
     const match = /function formatComentarioTitleCase\(value\) \{[\s\S]*?\n\}/.exec(source);
     assert.ok(match, 'formatComentarioTitleCase existe en script.js');
     const format = vm.runInNewContext(`(${match[0]})`);
+    // SPR va en mayuscula por pedido del usuario (M-057); el resto sigue la capitalizacion del cliente.
     for (const texto of Object.values(CATALOGO)) {
-        assert.equal(format(texto), texto);
+        assert.equal(format(texto).replace(/\bSpr\b/g, 'SPR'), texto);
     }
 });

@@ -432,6 +432,8 @@ let invoiceEmailPromptState = null;
 let editingHistoryEntryId = null;
 let editingHistoryIngreso = '';
 let editingHistoryAction = '';
+// Texto guardado del comentario que se edita: si no se cambia, se reenvia tal cual (p. ej. SPR en un indicador).
+let editingHistoryComentarioOriginal = '';
 let secretaryNoMovementRecords = [];
 // Lo que muestra la ventana: filtros aplicados y carpetas resultantes (se imprime tal cual).
 let secretaryNoMovementShown = { filters: {}, records: [] };
@@ -6658,7 +6660,38 @@ function syncFacturaFromMainForm(options = {}) {
     setFacturaFieldIfEmpty(ui.facturaContacto, buildMainFormContactoSuggestion(), options);
 }
 
+// Ultimo valor que se copio del DOMICILIO a la DIRECCION de factura; '' si no se ha copiado nada.
+let facturaDireccionCopiada = '';
+
+// Al escribir el DOMICILIO de un ingreso nuevo: devuelve la DIRECCION de factura a escribir, o null si no se toca.
+// Se copia si la direccion esta vacia o si aun es la copia anterior; si el usuario la escribio a mano, no se toca.
+function decidirCopiaDireccionFactura(domicilio, direccionActual, ultimaCopia) {
+    const actual = String(direccionActual || '');
+    if (actual.trim() && actual !== ultimaCopia) {
+        return null;
+    }
+    return normalizeInvoiceText(domicilio, 255);
+}
+
+function copyDomicilioToFacturaDireccion() {
+    // Solo al crear un ingreso: un registro cargado conserva la direccion de factura que trae.
+    if (!ui?.facturaDireccion || loadedIngresoOriginal) {
+        return;
+    }
+    const domicilio = document.getElementById('solicitudDomicilio')?.value;
+    const nuevaDireccion = decidirCopiaDireccionFactura(domicilio, ui.facturaDireccion.value, facturaDireccionCopiada);
+    if (nuevaDireccion === null) {
+        return;
+    }
+    ui.facturaDireccion.value = nuevaDireccion;
+    facturaDireccionCopiada = nuevaDireccion;
+    if (nuevaDireccion) {
+        clearRegistroFieldError('facturaDireccion');
+    }
+}
+
 function registerInvoiceAutofillBindings() {
+    document.getElementById('solicitudDomicilio')?.addEventListener('input', copyDomicilioToFacturaDireccion);
     const sourceIds = ['nombre', 'rut', 'comuna', 'region', 'telefono', 'correo'];
     sourceIds.forEach((sourceId) => {
         const sourceNode = document.getElementById(sourceId);
@@ -6709,6 +6742,7 @@ function resetFacturaForm() {
             field.value = '';
         }
     });
+    facturaDireccionCopiada = '';
     clearFacturaFieldErrors();
     clearCurrentInvoiceRequestStatus();
     setFormMessage(ui.facturaFormMessage, '', '');
@@ -11105,6 +11139,14 @@ async function loadNextIngreso(numIngresoInput, messageElement) {
     }
 }
 
+// Comentario a guardar al editar el historial: si el texto no cambio, se conserva el guardado
+// (asi un indicador con siglas como SPR no queda en Spr al corregir solo la fecha).
+function resolveHistoryEditComentario(editado, original) {
+    const comentario = formatComentarioTitleCase(String(editado || '')).trim();
+    const guardado = String(original || '').trim();
+    return comentario && comentario === formatComentarioTitleCase(guardado).trim() ? guardado : comentario;
+}
+
 function formatComentarioTitleCase(value) {
     return String(value || '')
         .toLocaleLowerCase('es-CL')
@@ -11292,6 +11334,7 @@ function closeHistoryEditModal() {
     editingHistoryEntryId = null;
     editingHistoryIngreso = '';
     editingHistoryAction = '';
+    editingHistoryComentarioOriginal = '';
     if (ui?.historyEditDeleteBtn) {
         ui.historyEditDeleteBtn.classList.add('hidden');
     }
@@ -11323,6 +11366,7 @@ function openHistoryEditModal(historyItem) {
     editingHistoryEntryId = historyId;
     editingHistoryIngreso = targetIngreso;
     editingHistoryAction = actionLabel;
+    editingHistoryComentarioOriginal = String(historyItem?.comentario || '').trim();
     ui.historyEditFecha.value = localDateTime;
     ui.historyEditComentario.value = formatComentarioTitleCase(String(historyItem?.comentario || '')).trim();
     if (ui.historyEditDeleteBtn) {
@@ -11353,7 +11397,7 @@ async function handleHistoryEditSubmit(event) {
     }
 
     const fechaRaw = String(ui?.historyEditFecha?.value || '').trim();
-    const comentario = formatComentarioTitleCase(String(ui?.historyEditComentario?.value || '')).trim();
+    const comentario = resolveHistoryEditComentario(ui?.historyEditComentario?.value, editingHistoryComentarioOriginal);
 
     if (!fechaRaw) {
         setFormMessage(ui?.historyEditMessage, 'Debes ingresar fecha y hora del comentario.', 'error');

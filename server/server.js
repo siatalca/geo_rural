@@ -1991,13 +1991,16 @@ function isReingresoSubsanadaComment(value) {
 }
 
 // Comentarios indicadores: texto fijo por clave, guardado tal cual en el historial para contar fechas en reportes.
-// Los textos van con la misma capitalizacion que deja formatComentarioTitleCase en los comentarios escritos a mano.
+// Los textos van con la misma capitalizacion que deja formatComentarioTitleCase en los comentarios escritos a mano,
+// salvo siglas confirmadas por el usuario (SPR).
 const HISTORIAL_INDICADORES = Object.freeze({
     retira_subsanar: 'Retira Carpeta Para Subsanar Observaciones',
     reingreso_subsanado: 'Reingresa Carpeta Con Observaciones Subsanadas',
     sale_sag: 'Sale Al Sag',
     regresa_sag: 'Regresa Del Sag',
-    notificacion_hallazgos: 'Notificacion De Hallazgos'
+    notificacion_hallazgos: 'Notificacion De Hallazgos',
+    retira_finalizada_spr: 'Retirar Carpeta Finalizada SPR',
+    planos_subsanados: 'Planos Subsanados'
 });
 
 function canUseHistorialIndicadores(user) {
